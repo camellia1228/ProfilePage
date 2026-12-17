@@ -178,7 +178,7 @@ function silhouetteMaterial() {
   });
 }
 
-function backgroundIslands(scene, rand, count) {
+function backgroundIslands(scene, rand, count, avoid = []) {
   // 모양 2종: 키 큰 섬 / 납작한 섬
   const shapes = [
     // 윗면을 둥근 언덕으로(crown): 멀리서 평평한 탁자처럼 보이지 않게
@@ -200,11 +200,15 @@ function backgroundIslands(scene, rand, count) {
     for (let i = 0; i < n; i++) {
       // 카메라 반대편(섬 뒤쪽)의 넓은 호, 일부는 옆으로
       // 각도는 층마다 어긋나게 흩고, 높이는 크게 달리 (한 줄로 늘어선 띠가 되지 않게)
-      const a = ((i + rand() * 0.8) / n - 0.5) * 3.4 + li * 0.21;
-      const d = L.d[0] + rand() * (L.d[1] - L.d[0]);
+      // 프로젝트 섬 가까이는 피함: 투어로 다가갔을 때 배경 섬이 코앞에 납작하게 보이지 않게
+      let a, d, y, tries = 0;
+      do {
+        a = ((i + rand() * 0.8) / n - 0.5) * 3.4 + li * 0.21;
+        d = L.d[0] + rand() * (L.d[1] - L.d[0]) + tries * 250;
+        y = -15 + Math.pow(rand(), 0.9) * L.h;
+        dummy.position.set(Math.sin(a) * d - 120, y, -Math.cos(a) * d);
+      } while (tries++ < 4 && avoid.some((c) => c.distanceTo(dummy.position) < 420));
       const s = L.s[0] + Math.pow(rand(), 1.7) * (L.s[1] - L.s[0]);
-      const y = -15 + Math.pow(rand(), 0.9) * L.h;
-      dummy.position.set(Math.sin(a) * d - 120, y, -Math.cos(a) * d);
       dummy.rotation.set((rand() - 0.5) * 0.12, rand() * TAU, (rand() - 0.5) * 0.12);
       dummy.scale.set(s * (0.7 + rand() * 0.6), s * (0.7 + rand() * 0.9), s * (0.7 + rand() * 0.6));
       dummy.updateMatrix();
@@ -454,7 +458,7 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
   scene.add(buildMesh);
   scene.add(lamps(rand, lampPts, { size: 0.8, strength: 2.4 }));
   scene.add(motes(rand, { sources: moteSrc, perSource: mobile ? 8 : 14, size: 0.6 }));
-  backgroundIslands(scene, rand, mobile ? 15 : 26);
+  backgroundIslands(scene, rand, mobile ? 15 : 26, islands.map((it) => it.center));
 
   /* --- 상태: 호버하면 밝게, 방문하면 켜진 채로 --- */
   function update(dt) {

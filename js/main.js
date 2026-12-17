@@ -1,4 +1,4 @@
-// 진입점: 모듈 조립 + 프레임 루프
+// 진입점: 모듈 조립 + 스크롤 투어 + 클릭/호버 + 프레임 루프
 import * as THREE from 'three';
 import { $, rng, reducedMotion } from './utils.js';
 import { createDebris } from './debris.js';
@@ -9,12 +9,20 @@ import { createSky } from './sky.js';
 import { createClouds, createCloudBanks } from './clouds.js';
 import { createCentralIsland } from './central.js';
 import { createArchipelago } from './archipelago.js';
+import { createAirship, orbitFor } from './airship.js';
+import { buildSections } from './sections.js';
+import { createTour, frameView } from './tour.js';
+import { createInteract } from './interact.js';
 import { PROJECTS } from './config.js';
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const still = reducedMotion();
 
 const stage = createStage($('#scene'));
 const { renderer, scene, camera } = stage;
 renderer.info.autoReset = false;
 
+/* ---------- 장면 ---------- */
 const sky = createSky(scene, { brightStars: stage.mobile ? 140 : 260 });
 createClouds(scene, { detail: stage.mobile ? 0 : 1 });
 const central = createCentralIsland(scene, { mobile: stage.mobile });
@@ -37,32 +45,112 @@ const banks = (() => {
 })();
 const arch = createArchipelago(scene, { projects: PROJECTS, central, mobile: stage.mobile });
 const debris = createDebris(scene, rng(321), [{
-  center: new THREE.Vector3(0, 0, 0),
+  center: V(0, 0, 0),
   edge: central.radius, reach: 260, yBand: [central.top - 110, central.top + 130],
   rocks: stage.mobile ? 12 : 20, shards: stage.mobile ? 10 : 18,
 }, ...arch.islands.map((it) => ({
   center: it.center, edge: it.radius, reach: 40, yBand: [-25, 20],
   rocks: stage.mobile ? 2 : 4, shards: 2,
 }))]);
-const still = reducedMotion();
 
-// 임시 고정 카메라 (5단계에서 camera-rig.js로 교체)
-const HERO = stage.mobile
-  ? { pos: [-50, 60, 1300], look: [-5, 110, 0] }   // 모바일: 탑은 위쪽 중앙, 아래 40%는 텍스트 자리
-  : { pos: WORLD.heroCam, look: [-195, 192, 0] };
-camera.position.set(...HERO.pos);
-camera.lookAt(...HERO.look);
+/* ---------- 하늘배 ---------- */
+const HUB = V(0, central.top, 0);                       // 중앙섬 궤도 중심 (같은 객체 = 피해 갈 대상)
+const ship = createAirship(scene, { mat: central.house.mat, scale: 0.55, avoid: { center: HUB, radius: 175 }, still });
+const ORBIT = {
+  wide: { center: HUB, R: 205, h: 175, w: 12 / 205 },
+  home: { center: HUB, R: 150, h: 120, w: 12 / 150 },
+  isle: arch.islands.map((it) => orbitFor(it.center, it.radius)),
+};
+
+/* ---------- 섹션 + 투어 ---------- */
+const { stops } = buildSections($('#tour'));
+const N = PROJECTS.length, HOME = N + 1;
+const heroCam = V(...WORLD.heroCam);
+const keyframes = () => {
+  const m = stage.mobile || innerWidth / innerHeight < 0.9;   // 세로 화면: 대상은 위, 텍스트는 아래
+  const look = (t, o) => frameView(camera, t, m ? { ...o, right: 0, up: o.up ?? 0.32, dist: o.dist * (o.mdist ?? 1.55) } : { ...o, up: 0 });
+  const kf = [];
+  kf.push(m ? { pos: V(-50, 60, 1300), look: V(-5, 110, 0) } : { pos: heroCam.clone(), look: V(-195, 192, 0) });
+  arch.islands.forEach((it, i) => {
+    const toHero = Math.atan2(heroCam.x - it.center.x, heroCam.z - it.center.z);
+    kf.push(look(it.center.clone().add(V(0, it.radius * 0.45, 0)), {
+      angle: toHero + (i % 2 ? 0.5 : -0.5), dist: it.radius * 5.5 + 55, elev: it.radius * 1.5 + 16, right: 0.36,
+    }));
+  });
+  const front = Math.atan2(heroCam.x, heroCam.z);
+  kf.push(look(V(0, central.top + 165, 0), { angle: front - 0.3, dist: 600, elev: 70, right: 0.34, mdist: 1.7, up: 0.2 }));
+  // 전체 목록: 군도 전체를 비스듬히 내려다보는 지도 시점
+  kf.push(look(V(-180, 190, -120), { angle: front + 0.3, dist: 980, elev: 520, right: 0.26, mdist: 1.45 }));
+  // 푸터: 고개를 들어 달과 별, 높은 섬 쪽 하늘
+  kf.push(m ? { pos: V(-120, 200, 980), look: V(-420, 640, -300) } : { pos: V(-200, 260, 760), look: V(-560, 600, -380) });
+  return kf;
+};
+const tour = createTour({ camera, stops, keyframes, still });
+tour.update(0, 0);
+
+/* ---------- 클릭·호버 ---------- */
+// 판정 덩어리: 섬마다 하나(archipelago) + 가운데 탑 원기둥 + 중앙섬 몸통
+const towerHit = new THREE.Mesh(new THREE.CylinderGeometry(48, 70, 1, 12), new THREE.MeshBasicMaterial());
+const towerBase = central.top, towerTop = central.towerTop.y + 20;
+towerHit.position.set(0, (towerBase + towerTop) / 2, 0);
+towerHit.scale.y = towerTop - towerBase;
+const islandHit = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshBasicMaterial());
+islandHit.position.set(0, central.top - 60, 0);
+islandHit.scale.set(central.radius * 1.05, 130, central.radius * 1.05);
+for (const m of [towerHit, islandHit]) { m.visible = false; m.updateMatrixWorld(true); scene.add(m); }
+
+const visited = new Set();
+const goStop = (k) => tour.goTo(k);
+const interact = createInteract({
+  canvas: renderer.domElement, camera, layer: $('#labels'),
+  targets: [
+    ...arch.islands.map((it) => ({ object: it.hit, id: it.index })),
+    { object: towerHit, id: 'home' }, { object: islandHit, id: 'home' },
+  ],
+  labels: arch.islands.map((it) => ({ id: it.index, num: it.index + 1, name: it.project.name, anchor: it.top.clone().add(V(0, 9, 0)) })),
+  onHover: (id) => arch.setHover(typeof id === 'number' ? id : -1),
+  onSelect: (id) => goStop(id === 'home' ? HOME : id + 1),
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  if (b) goStop(+b.dataset.go);
+});
+
+/* ---------- 프레임 ---------- */
+let activeStop = -1, shipStop = -1;
+function shipTarget(k) {
+  const s = stops[k];
+  if (s.kind === 'project') return ORBIT.isle[s.index];
+  if (s.kind === 'home') return ORBIT.home;
+  return ORBIT.wide;
+}
 
 const timer = new THREE.Timer();
 timer.connect(document);
 function frame(now) {
   timer.update(now);
-  const t = timer.getElapsed();
+  const t = timer.getElapsed(), dt = Math.min(timer.getDelta(), 0.1);
   SHARED.uTime.value = t;
+
+  tour.update(dt, t);
+  // 하늘배는 가려는 정류장으로 먼저 출발
+  if (tour.heading !== shipStop) { shipStop = tour.heading; ship.fly(shipTarget(shipStop)); }
+  ship.update(dt);
+  // 도착한 정류장: 섹션 텍스트 표시 + 방문한 섬은 불이 켜진 채로
+  // 도착 = 목적지가 이 정류장이고 거의 다 왔을 때 (지나가는 중인 섬은 방문으로 치지 않음)
+  const k = tour.stop, arrived = tour.heading === k && Math.abs(tour.progress - k) < 0.12;
+  if (k !== activeStop) {
+    stops[activeStop]?.el.classList.remove('active');
+    activeStop = k;
+  }
+  if (arrived) stops[k].el.classList.add('active');
+  if (arrived && stops[k].kind === 'project' && !visited.has(stops[k].index)) { visited.add(stops[k].index); arch.setVisited(stops[k].index); }
+  interact.update({ active: arrived && stops[k].kind === 'project' ? stops[k].index : null, visited, hidden: stops[k].kind === 'footer' });
+
   sky.update(camera);
   debris.update(t, still);
   banks.update(camera);
-  arch.update(timer.getDelta());
+  arch.update(dt);
   renderer.info.reset();
   stage.render(t);
   requestAnimationFrame(frame);
@@ -72,12 +160,11 @@ function frame(now) {
 renderer.compileAsync(scene, camera).then(() => {
   frame();
   requestAnimationFrame(() => document.body.classList.add('ready'));
-  // 디버그: 스크린샷 도구가 카메라를 옮겨 볼 때 사용
+  // 디버그: 스크린샷 도구가 카메라·투어를 확인할 때 사용
   window.__scene = scene;
-  window.__cam =(x, y, z, lx, ly, lz) => { camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); };
   window.__stats = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, programs: renderer.info.programs.length });
-  // 월드 좌표 → 화면 비율 (0~1, 위쪽이 0). 구도 맞출 때 사용
-  window.__proj = (x, y, z) => { const p = new THREE.Vector3(x, y, z).project(camera); return [+((p.x + 1) / 2).toFixed(3), +((1 - p.y) / 2).toFixed(3), +p.z.toFixed(3)]; };
+  window.__proj = (x, y, z) => { const p = V(x, y, z).project(camera); return [+((p.x + 1) / 2).toFixed(3), +((1 - p.y) / 2).toFixed(3), +p.z.toFixed(3)]; };
+  window.__tour = tour;
+  window.__ship = ship;
   window.__arch = arch;
-  window.__unproj = (sx, sy, dist) => { const v = new THREE.Vector3(sx * 2 - 1, 1 - sy * 2, 0.5).unproject(camera).sub(camera.position).normalize(); return camera.position.clone().addScaledVector(v, dist).toArray().map(Math.round); };
 });
