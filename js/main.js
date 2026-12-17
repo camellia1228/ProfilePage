@@ -36,7 +36,7 @@ const banks = (() => {
 const debris = createDebris(scene, rng(321), [{
   center: new THREE.Vector3(0, 0, 0),
   edge: central.radius, reach: 260, yBand: [central.top - 110, central.top + 130],
-  rocks: stage.mobile ? 12 : 22, shards: stage.mobile ? 7 : 12,
+  rocks: stage.mobile ? 12 : 20, shards: stage.mobile ? 10 : 18,
 }]);
 const still = reducedMotion();
 

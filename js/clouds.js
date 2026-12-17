@@ -250,6 +250,47 @@ export function createCloudBanks(scene, clusters, rand) {
   return { mesh, update: (camera) => sort(camera.position) };
 }
 
+/* ---------- 굴뚝 연기: 천천히 솟으며 퍼지고 옅어지는 차가운 회색 (InstancedMesh 1회) ---------- */
+export function smoke(rand, origin, { count = 18, height = 60, size = 7 } = {}) {
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const aS = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) aS.set([i / count, rand()], i * 2);
+  quad.setAttribute('aS', new THREE.InstancedBufferAttribute(aS, 2));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { ...SHARED, uOrigin: { value: origin.clone() }, uH: { value: height }, uSize: { value: size }, uCol: { value: new THREE.Color(PALETTE.cloud.lit) } },
+    vertexShader: /* glsl */`
+      attribute vec2 aS;
+      uniform float uTime, uH, uSize; uniform vec3 uOrigin;
+      varying vec2 vUv; varying float vLife; varying float vSeed;
+      void main() {
+        float life = fract(aS.x + uTime * .045);
+        // 위로 솟으며 바람에 한쪽으로 흘러감
+        vec3 c = uOrigin + vec3(life * life * 22. + sin(uTime * .3 + aS.y * 9.) * 2., life * uH, life * 6. * (aS.y - .5));
+        float s = uSize * (.5 + life * 2.2);
+        vec4 mv = viewMatrix * vec4(c, 1.);
+        mv.xy += position.xy * s;
+        vUv = uv; vLife = life; vSeed = aS.y;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      ${NOISE}
+      uniform vec3 uCol; uniform float uTime;
+      varying vec2 vUv; varying float vLife; varying float vSeed;
+      void main() {
+        vec2 q = vUv - .5;
+        float n = noise3(vec3(vUv * 3. + vSeed * 10., uTime * .1));
+        float a = smoothstep(.5, .1, length(q) + (n - .5) * .25);
+        a *= smoothstep(0., .12, vLife) * (1. - vLife) * .32;
+        gl_FragColor = vec4(uCol * (.45 + .3 * n), a);
+      }`,
+  });
+  const mesh = new THREE.InstancedMesh(quad, mat, count);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 4;
+  return mesh;
+}
+
 /* ---------- 안개 폭포: 고원 가장자리에서 흘러내려 구름 속으로 ---------- */
 export function mistFall({ top, bottom, width = 8, spread = 3.5 }) {
   const geo = new THREE.PlaneGeometry(1, 1, 1, 24);

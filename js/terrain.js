@@ -289,6 +289,8 @@ export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
       uMoonRim: { value: WORLD.moonRim },
       uFill: { value: C(PALETTE.rock.fill) },
       uStrata: { value: strata },
+      uVein: { value: 1 },
+      uVeinColor: { value: C(PALETTE.crystal.glow) },
       uEmit: { value: 1 },
       uEmitColor: { value: C(PALETTE.crystal.hi) },
     },
@@ -318,8 +320,8 @@ export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
       ${NOISE}
       ${ATMOSPHERE}
       ${LIGHTS}
-      uniform vec3 uAmbSky, uAmbGround, uFill, uEmitColor;
-      uniform float uMoonRim, uStrata, uEmit;
+      uniform vec3 uAmbSky, uAmbGround, uFill, uEmitColor, uVeinColor;
+      uniform float uMoonRim, uStrata, uEmit, uVein;
       varying vec3 vWorld; varying vec3 vCol; varying vec3 vNrm;
       #ifdef EMIT
         varying float vEmit;
@@ -348,6 +350,15 @@ export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
         // 달 쪽을 향한 가장자리에 차가운 림 → 실루엣 분리
         c += uMoonColor * rim * smoothstep(-.4, .5, ndm) * uMoonRim * (.45 + .55 * smoothstep(-.2, .6, n.y + .3));
         c += crystalLight(base, vWorld, n, v, rim);
+        // 크리스탈 맥: 절벽 면을 따라 흐르는 가는 발광 줄 (노이즈 등고선, 일부 구역에만)
+        if (uVein > 0.) {
+          float vn = noise3(vWorld * vec3(.022, .009, .022));
+          float wid = .012 + .01 * noise3(vWorld * .06 + 7.);
+          float line = 1. - smoothstep(wid * .4, wid, abs(vn - .5));
+          float region = smoothstep(.52, .68, noise3(vWorld * .006 + 3.));
+          float vein = line * region * smoothstep(.55, .9, vertical) * uVein;
+          c += uVeinColor * vein * (1.1 + .35 * sin(uTime * .7 + vWorld.y * .04));
+        }
         #ifdef EMIT
           // 창문 불빛: 안쪽에서 새어 나오는 크리스탈 빛 (안개에 덜 묻힘)
           c = mix(c, uEmitColor * uEmit * (.75 + .25 * grain), vEmit);
