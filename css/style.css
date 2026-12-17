@@ -54,6 +54,20 @@ body.ready #loader { opacity: 0; visibility: hidden; }
 .isle-label.hover, .isle-label:focus-visible { color: var(--w100); border-color: var(--opera); outline: none; }
 .isle-label.off { opacity: 0; pointer-events: none; }
 
+/* ---------- 상단 고정: 로고 + 전체 보기 (언제든 첫 화면으로) ---------- */
+#hud {
+  position: fixed; z-index: 4; top: 0; left: 0; right: 0; pointer-events: none;
+  display: flex; align-items: center; gap: 16px; padding: 20px var(--gutter);
+}
+#hud a, #hud button { pointer-events: auto; }
+#hud .brand { font: 400 22px/1 var(--f-display); color: var(--w100); text-decoration: none; letter-spacing: -.01em; }
+#hud .overview {
+  font-size: 11px; letter-spacing: .1em; color: var(--w72); cursor: pointer;
+  background: var(--panel); border: var(--line); border-radius: var(--radius); padding: 8px 11px;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: color .2s, border-color .2s;
+}
+#hud .overview:hover, #hud .overview:focus-visible { color: var(--w100); border-color: var(--opera); outline: none; }
+
 /* ---------- 스크롤 섹션: 빈 영역은 캔버스로 클릭이 통과 ---------- */
 #tour { position: relative; z-index: 2; pointer-events: none; }
 #tour a, #tour button { pointer-events: auto; }

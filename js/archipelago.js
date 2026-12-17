@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, PALETTE } from './theme.js';
 import { SHARED, NOISE, ATMOSPHERE, addCrystalLight, MAX_LIGHTS } from './glsl.js';
-import { islandGeometry, mergeRock, rockMaterial } from './terrain.js';
+import { islandGeometry, mergeRock, rockMaterial, makeRockMaterial } from './terrain.js';
 import { crystalMaterial, crystalCluster, burst, motes, lamps } from './crystal.js';
 import { finalize, box, at, COL } from './house.js';
 import { rng } from './utils.js';
@@ -19,12 +19,13 @@ const TAU = Math.PI * 2;
  *  왼쪽 위 높은 무리(0, 4) · 왼쪽 가운데 낮은 무리(1, 5) · 오른쪽/뒤 무리(2, 3: 3은 중앙섬 뒤에 일부 가려짐)
  */
 const SLOTS = [
-  [-407, 300, -103, 21],   // 왼쪽 위, 중앙섬보다 높음
-  [-183, 160, 117, 15],    // 텍스트와 탑 사이, 사슬로 중앙섬에 매달림
-  [241, 240, -212, 18],    // 탑 오른쪽, 중앙섬보다 높음
-  [138, 85, -465, 17],     // 중앙섬 뒤, 일부 가려짐
-  [-743, 480, -414, 22],   // 왼쪽 위 멀리, 가장 높음
-  [-153, 30, 242, 14],     // 탑 아래 앞쪽, 끊긴 돌다리
+  // 첫 화면 카메라에서 500~1100 거리: 안개가 약한 중간 거리라 불 켜진 섬으로 또렷이 보임
+  [-281, 237, 151, 36],    // 왼쪽 위, 중앙섬보다 높음
+  [-151, 135, 313, 26],    // 텍스트와 탑 사이, 사슬로 중앙섬에 매달림
+  [195, 282, -166, 31],    // 탑 오른쪽, 중앙섬보다 높음
+  [103, 82, -268, 30],     // 중앙섬 뒤, 일부 가려짐
+  [-434, 426, -55, 38],    // 왼쪽 위 멀리, 가장 높음
+  [-127, 33, 392, 24],     // 탑 아래 앞쪽, 끊긴 돌다리
 
   // PROJECTS가 늘어날 때를 위한 여분
   [470, 260, -620, 16],
@@ -270,7 +271,17 @@ function catenary(a, b, sag, broken = 0) {
 /* ---------- 본체 ---------- */
 export function createArchipelago(scene, { projects, central, mobile = false }) {
   const rand = rng(2718);
-  const rockGeos = [], buildGeos = [], lampPts = [], moteSrc = [];
+  const rockGeos = [], nearGeos = [], buildGeos = [], lampPts = [], glowPts = [], moteSrc = [];
+  // 프로젝트 섬 전용 재질: 중앙섬과 같은 셰이더, 림·보조광만 강하게 → 어두운 하늘에서 실루엣이 확실히 분리
+  const islandRock = makeRockMaterial();
+  islandRock.uniforms.uMoonRim.value = 3.2;
+  islandRock.uniforms.uFill.value.set('#55608F');
+  const islandBuild = makeRockMaterial({ emissive: true, strata: 0.3 });
+  islandBuild.uniforms.uMoonRim.value = 3.2;
+  islandBuild.uniforms.uFill.value.set('#55608F');
+  islandBuild.uniforms.uEmit.value = 2.8;
+  islandBuild.uniforms.uVein.value = 0;
+  islandBuild.uniforms.uEmitColor.value.copy(central.house.mat.uniforms.uEmitColor.value);
   const islands = [];
   const heroCam = V(...WORLD.heroCam);
 
@@ -301,7 +312,9 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
     const lm = LANDMARKS[i % LANDMARKS.length](rand, r);
     const off = V((rand() - 0.5) * r * 0.25, 0, -r * 0.12).applyAxisAngle(V(0, 1, 0), face);
     const base = V(center.x + off.x, ground(center.x + off.x, center.z + off.z) - 0.3, center.z + off.z);
-    const m = new THREE.Matrix4().compose(base, new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), face), V(1, 1, 1));
+    const LS = 1.3;   // 랜드마크 크기 (섬이 커진 만큼 함께)
+    const m = new THREE.Matrix4().compose(base, new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), face), V(LS, LS, LS));
+    lm.top *= LS;
     for (const g of lm.parts) { g.applyMatrix4(m); buildGeos.push(g); }
     for (const p of lm.lamps) lampPts.push(p.clone().applyMatrix4(m));
 
@@ -351,14 +364,40 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
       items.push({ pos: V(center.x + Math.cos(a) * rr, center.y - r * 0.8, center.z + Math.sin(a) * rr), dir: V(Math.cos(a) * 0.3, -1, Math.sin(a) * 0.3), len: 3 + rand() * 5, rad: 1 + rand() * 0.6 });
     }
     const hex = proj.pal?.[2] ?? PALETTE.crystal.body;
-    const cmat = crystalMaterial(0.8, hex);
+    const cmat = crystalMaterial(1.35, hex);
     const crystals = new THREE.Mesh(crystalCluster(rand, items), cmat);
     crystals.name = `crystal-${proj.id}`;
     scene.add(crystals);
     // 광원은 군집 위쪽 바깥에 띄워 절벽에 진한 얼룩이 지지 않게
     const lpos = cpos.clone().add(V(Math.cos(ca) * 5, 9, Math.sin(ca) * 5));
-    const light = SHARED.uLightCount.value < MAX_LIGHTS ? addCrystalLight(lpos, hex, 0.4, 24) : null;
-    moteSrc.push({ pos: cpos.clone(), radius: 4, height: 26 });
+    const light = SHARED.uLightCount.value < MAX_LIGHTS ? addCrystalLight(lpos, hex, 0.7, r * 1.6) : null;
+    moteSrc.push({ pos: cpos.clone(), radius: r * 0.25, height: r * 1.6 });
+    glowPts.push(cpos.clone().add(V(0, 4, 0)));
+
+    // 아래에서 올려다봐도 불 켜진 섬으로 읽히게:
+    // 1) 절벽에 파 넣은 창 (카메라 쪽 절벽면, 바깥을 향함)
+    for (let k = 0; k < 6; k++) {
+      const a = face + (k - 2.5) * 0.32 + (rand() - 0.5) * 0.12, u = 0.06 + rand() * 0.22;
+      const { r: sr, y } = body.side(a, u);
+      const ry = Math.PI / 2 - a;                     // 상자 +z를 바깥으로
+      const x = center.x + Math.cos(a) * (sr - 0.2), z = center.z + Math.sin(a) * (sr - 0.2);
+      const lit = k !== 3;
+      const w = 1.4 + rand() * 0.8, h = 2 + rand() * 1.4;
+      buildGeos.push(at(box(w + 0.7, h + 0.7, 1.2, COL.trim), x, center.y + y, z, ry));
+      buildGeos.push(at(box(w, h, 1.4, COL.door, 1, lit ? 1 : 0), x, center.y + y, z, ry));
+      if (lit && k % 2 === 0) lampPts.push(V(x + Math.cos(a) * 1.5, center.y + y - h * 0.6, z + Math.sin(a) * 1.5));
+    }
+    // 2) 가장자리에 매단 등불: 줄 + 등
+    for (let k = 0; k < 3; k++) {
+      const a = face + (k - 1) * 0.75 + 0.35, rr = body.outlineAt(a) * 0.98;
+      const x = center.x + Math.cos(a) * rr, z = center.z + Math.sin(a) * rr, y = center.y - 1;
+      const L = 5 + rand() * 5;
+      buildGeos.push(at(box(0.15, L, 0.15, COL.dark), x, y - L / 2, z));
+      buildGeos.push(at(box(1, 1.4, 1, COL.door, 1, 1), x, y - L - 0.6, z));
+      lampPts.push(V(x, y - L - 0.6, z));
+    }
+    // 3) 섬 아래 매달린 크리스탈의 빛무리
+    glowPts.push(V(center.x, center.y - r * 0.85, center.z));
 
     // 클릭 판정용 보이지 않는 덩어리 (섬 + 랜드마크를 감쌈). 레이캐스트는 visible을 보지 않음
     const hit = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial());
@@ -373,7 +412,7 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
       index: i, project: proj, center, radius: r, ground: center.y,
       top: V(base.x, base.y + lm.top, base.z),       // 이름표·랜드마크 꼭대기
       crystal: cpos, crystals, mat: cmat, light, hit,
-      power: 0.8, hover: false, visited: false,
+      power: 1.35, hover: false, visited: false,
     });
   });
 
@@ -384,7 +423,7 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
     const c = V(-262, 42, 655);   // 첫 화면 왼쪽 아래 모서리 (화면 밖으로 잘림)
     const M = new THREE.Matrix4().compose(c, new THREE.Quaternion().setFromEuler(new THREE.Euler(0.06, 0.4, -0.13)), V(1, 1, 1));
     b.geo.applyMatrix4(M);
-    rockGeos.push(b.geo);
+    nearGeos.push(b.geo);
     // 가까운 섬에도 사람의 흔적: 부러진 아치 문, 마른 나무, 쓰러진 기둥 (하늘을 배경으로 실루엣)
     const props = [];
     const gy = (x, z) => b.surface(x, z).y;
@@ -403,7 +442,7 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
       for (const [h, a, l] of [[9, 0.9, 8], [11, -0.8, 6], [12.5, 0.5, 5], [6, -1.1, 5]]) props.push(atE(box(0.6, l, 0.6, COL.dark), x + Math.sin(a) * l * 0.45, y + h + Math.cos(a) * l * 0.4, z, 0, 0, -a));
     }
     { const x = 44, z = -6, y = gy(x, z); props.push(atE(box(2.4, 2.4, 12, COL.stone2, 0.75), x, y + 1, z, 0, 0.5, 0.1)); }
-    for (const g of props) { g.applyMatrix4(M); buildGeos.push(g); }
+    for (const g of props) { g.applyMatrix4(M); g.deleteAttribute('emit'); nearGeos.push(g); }
     return c;
   })();
 
@@ -450,13 +489,17 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
   }
 
   /* --- 메시 합치기 --- */
-  const rockMesh = new THREE.Mesh(mergeRock(rockGeos), rockMaterial());
+  const rockMesh = new THREE.Mesh(mergeRock(rockGeos), islandRock);
   rockMesh.name = 'archipelago-rock';
   scene.add(rockMesh);
-  const buildMesh = new THREE.Mesh(mergeGeometries(buildGeos, false), central.house.mat);
+  if (nearGeos.length) scene.add(new THREE.Mesh(mergeRock(nearGeos), rockMaterial()));   // 근경 섬은 어둡게 (중앙섬 재질)
+  const buildMesh = new THREE.Mesh(mergeGeometries(buildGeos, false), islandBuild);
   buildMesh.name = 'archipelago-build';
   scene.add(buildMesh);
-  scene.add(lamps(rand, lampPts, { size: 0.8, strength: 2.4 }));
+  scene.add(lamps(rand, lampPts, { size: 0.9, strength: 2.8 }));
+  // 섬마다 크리스탈 주변 공기가 빛나는 큰 점: 멀리서도 "불 켜진 섬"으로 읽힘 (최소 화면 크기 보장)
+  const glow = lamps(rand, glowPts, { size: 5, strength: 0.55 });
+  scene.add(glow);
   scene.add(motes(rand, { sources: moteSrc, perSource: mobile ? 8 : 14, size: 0.6 }));
   backgroundIslands(scene, rand, mobile ? 15 : 26, islands.map((it) => it.center));
 
@@ -464,10 +507,10 @@ export function createArchipelago(scene, { projects, central, mobile = false }) 
   function update(dt) {
     const k = 1 - Math.exp(-dt * 6);
     for (const it of islands) {
-      const target = it.hover ? 2.1 : it.visited ? 1.5 : 0.8;
+      const target = it.hover ? 2.6 : it.visited ? 1.9 : 1.35;
       it.power += (target - it.power) * k;
       it.mat.uniforms.uPower.value = it.power;
-      it.light?.set(it.power * 0.5);
+      it.light?.set(it.power * 0.55);
     }
   }
 

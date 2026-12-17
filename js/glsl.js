@@ -82,7 +82,8 @@ vec3 applyFog(vec3 c, vec3 wp, float strength) {
   vec3 d = wp - cameraPosition;
   float dist = length(d);
   d /= dist;
-  float f = (1. - exp(-pow(dist * uFogDensity, 1.45))) * strength;
+  // 지수 2.4: 프로젝트 섬이 있는 중간 거리(~1000)는 약하게, 배경 섬이 있는 먼 곳(2000+)에서만 짙게
+  float f = (1. - exp(-pow(dist * uFogDensity, 2.4))) * strength;
   vec3 fc = skyGradient(normalize(vec3(d.x, max(d.y, -.02) * .7, d.z)));
   c = mix(c, fc, f);
   float hf = smoothstep(uCloudY + 28., uCloudY - 30., wp.y);

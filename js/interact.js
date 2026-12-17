@@ -7,7 +7,7 @@ import { esc, pad } from './utils.js';
  * targets: [{ object, id }]  — id: 'home' 또는 섬 번호
  * labels: [{ id, name, num, anchor(Vector3) }]
  */
-export function createInteract({ canvas, camera, targets, labels, layer, onHover, onSelect }) {
+export function createInteract({ canvas, camera, targets, labels, layer, onHover, onSelect, onEmpty }) {
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const objects = targets.map((t) => t.object);
@@ -50,6 +50,7 @@ export function createInteract({ canvas, camera, targets, labels, layer, onHover
     toNdc(e);
     const id = pick();
     if (id !== null) onSelect(id);
+    else onEmpty?.();
   });
 
   const v = new THREE.Vector3();

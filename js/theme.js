@@ -5,16 +5,16 @@ export const PALETTE = {
   opera: '#E4007F',
 
   sky: {
-    top: '#0A0612',      // 거의 검은 남보라
-    mid: '#150B24',
-    horizon: '#33182F',  // 어두운 자두색 (실루엣이 읽히도록 조금 밝게)
-    glow: '#3F2038',     // 지평선 바로 위 얇은 띠 (채도 낮게, 핑크는 크리스탈 몫)
-    below: '#1A0C1F',
-    nebula: '#3A1E52',
-    nebula2: '#5A1F48',
+    top: '#06040D',      // 거의 검은 남보라
+    mid: '#0F0A1E',
+    horizon: '#1F1630',  // 어두운 남보라 (분홍기 뺌: 안개가 화면을 분홍으로 덮지 않게)
+    glow: '#2A1C36',     // 지평선 바로 위 얇은 띠 (채도 낮게, 핑크는 크리스탈 몫)
+    below: '#120C1A',
+    nebula: '#2E1A48',
+    nebula2: '#4A1A40',
     star: '#F2ECF7',
   },
-  fog: '#1A0C1F',
+  fog: '#120C1A',
 
   moon: { color: '#7F93B8', disc: '#EEF3FF' },
 
@@ -37,14 +37,14 @@ export const PALETTE = {
 
   cloud: {
     dark: '#0D0812',
-    mid: '#22182A',
+    mid: '#1B1526',
     lit: '#6A7090',
   },
 };
 
 export const WORLD = {
   cloudY: -70,          // 구름층 윗면 높이
-  fogDensity: 0.00105,  // 거리 안개
+  fogDensity: 0.00058,  // 거리 안개 (glsl.js applyFog: 지수 2.4 곡선)
   moonDir: [-0.42, 0.34, -0.84], // 달이 있는 방향 (중앙섬 뒤쪽 왼편 → 역광 림라이트)
   moonRim: 1.1,
   heroCam: [-110, 30, 860], // 첫 화면 카메라 위치 (집 정면 방향 계산에도 사용)

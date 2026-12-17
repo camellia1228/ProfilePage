@@ -80,6 +80,8 @@ export function buildSections(root) {
   stops.push({ kind: 'footer' });
 
   root.innerHTML = html.join('');
+  const brand = document.querySelector('#hud .brand');
+  if (brand) brand.textContent = ME.en || ME.name;
   const els = [...root.querySelectorAll('.stop')];
   stops.forEach((s, k) => (s.el = els[k]));
   return { stops, root };

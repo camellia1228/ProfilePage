@@ -55,10 +55,10 @@ const debris = createDebris(scene, rng(321), [{
 
 /* ---------- 하늘배 ---------- */
 const HUB = V(0, central.top, 0);                       // 중앙섬 궤도 중심 (같은 객체 = 피해 갈 대상)
-const ship = createAirship(scene, { mat: central.house.mat, scale: 0.55, avoid: { center: HUB, radius: 175 }, still });
+const ship = createAirship(scene, { mat: central.house.mat, scale: 1.7, avoid: { center: HUB, radius: 190 }, still });
 const ORBIT = {
-  wide: { center: HUB, R: 205, h: 175, w: 12 / 205 },
-  home: { center: HUB, R: 150, h: 120, w: 12 / 150 },
+  wide: { center: HUB, R: 215, h: 175, w: 16 / 215 },
+  home: { center: HUB, R: 175, h: 150, w: 16 / 175 },
   isle: arch.islands.map((it) => orbitFor(it.center, it.radius)),
 };
 
@@ -66,26 +66,43 @@ const ORBIT = {
 const { stops } = buildSections($('#tour'));
 const N = PROJECTS.length, HOME = N + 1;
 const heroCam = V(...WORLD.heroCam);
+// 시선(a→b)이 가운데 탑·섬 원기둥(반지름 135, 높이 470 이하)을 지나는지
+const blocked = (a, b) => {
+  for (let i = 0; i <= 12; i++) {
+    const q = a.clone().lerp(b, i / 12);
+    if (Math.hypot(q.x, q.z) < 135 && q.y < 470 && q.y > -120) return true;
+  }
+  return false;
+};
 const keyframes = () => {
   const m = stage.mobile || innerWidth / innerHeight < 0.9;   // 세로 화면: 대상은 위, 텍스트는 아래
   const look = (t, o) => frameView(camera, t, m ? { ...o, right: 0, up: o.up ?? 0.32, dist: o.dist * (o.mdist ?? 1.55) } : { ...o, up: 0 });
   const kf = [];
   kf.push(m ? { pos: V(-50, 60, 1300), look: V(-5, 110, 0) } : { pos: heroCam.clone(), look: V(-195, 192, 0) });
   arch.islands.forEach((it, i) => {
+    // 섬 + 선회하는 하늘배 궤도가 함께 화면에 들어오는 거리
+    // 카메라와 섬 사이에 가운데 탑이 끼지 않는 각도 중 첫 화면 쪽에 가장 가까운 것
     const toHero = Math.atan2(heroCam.x - it.center.x, heroCam.z - it.center.z);
-    kf.push(look(it.center.clone().add(V(0, it.radius * 0.45, 0)), {
-      angle: toHero + (i % 2 ? 0.5 : -0.5), dist: it.radius * 5.5 + 55, elev: it.radius * 1.5 + 16, right: 0.36,
-    }));
+    const tgt = it.center.clone().add(V(0, it.radius * 0.2, 0));
+    const base = { dist: it.radius * 6.5 + 120, elev: it.radius * 1.6 + 40, right: 0.3 };
+    const side = i % 2 ? 1 : -1;
+    let view = null;
+    for (const da of [0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2, -2, 2.6]) {
+      const v = look(tgt, { ...base, angle: toHero + da * side });
+      if (!blocked(v.pos, tgt)) { view = v; break; }
+    }
+    kf.push(view ?? look(tgt, { ...base, angle: toHero + 0.45 * side }));
   });
   const front = Math.atan2(heroCam.x, heroCam.z);
-  kf.push(look(V(0, central.top + 165, 0), { angle: front - 0.3, dist: 600, elev: 70, right: 0.34, mdist: 1.7, up: 0.2 }));
+  // 중앙섬: 랜턴부터 섬 아래 암반 일부까지, 섬은 오른쪽 (왼쪽 카드와 겹치지 않게)
+  kf.push(look(V(0, 205, 0), { angle: front - 0.25, dist: 980, elev: 40, right: 0.36, mdist: 1.45, up: 0.24 }));
   // 전체 목록: 군도 전체를 비스듬히 내려다보는 지도 시점
   kf.push(look(V(-180, 190, -120), { angle: front + 0.3, dist: 980, elev: 520, right: 0.26, mdist: 1.45 }));
   // 푸터: 고개를 들어 달과 별, 높은 섬 쪽 하늘
   kf.push(m ? { pos: V(-120, 200, 980), look: V(-420, 640, -300) } : { pos: V(-200, 260, 760), look: V(-560, 600, -380) });
   return kf;
 };
-const tour = createTour({ camera, stops, keyframes, still });
+const tour = createTour({ camera, stops, keyframes, still, avoid: { center: V(0, 0, 0), radius: 160, top: 520 } });
 tour.update(0, 0);
 
 /* ---------- 클릭·호버 ---------- */
@@ -110,11 +127,14 @@ const interact = createInteract({
   labels: arch.islands.map((it) => ({ id: it.index, num: it.index + 1, name: it.project.name, anchor: it.top.clone().add(V(0, 9, 0)) })),
   onHover: (id) => arch.setHover(typeof id === 'number' ? id : -1),
   onSelect: (id) => goStop(id === 'home' ? HOME : id + 1),
+  onEmpty: () => goStop(0),                 // 빈 하늘 클릭 → 첫 화면 전체 조망
 });
+// 전체 보기 버튼·로고·목록 행: data-go 정류장으로
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]');
-  if (b) goStop(+b.dataset.go);
+  if (b) { e.preventDefault(); goStop(+b.dataset.go); }
 });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') goStop(0); });
 
 /* ---------- 프레임 ---------- */
 let activeStop = -1, shipStop = -1;
@@ -137,8 +157,8 @@ function frame(now) {
   if (tour.heading !== shipStop) { shipStop = tour.heading; ship.fly(shipTarget(shipStop)); }
   ship.update(dt);
   // 도착한 정류장: 섹션 텍스트 표시 + 방문한 섬은 불이 켜진 채로
-  // 도착 = 목적지가 이 정류장이고 거의 다 왔을 때 (지나가는 중인 섬은 방문으로 치지 않음)
-  const k = tour.stop, arrived = tour.heading === k && Math.abs(tour.progress - k) < 0.12;
+  // 도착 = 비행이 끝나 목표 정류장에 있을 때
+  const k = tour.stop, arrived = tour.arrived;
   if (k !== activeStop) {
     stops[activeStop]?.el.classList.remove('active');
     activeStop = k;
@@ -165,6 +185,7 @@ renderer.compileAsync(scene, camera).then(() => {
   window.__stats = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, programs: renderer.info.programs.length });
   window.__proj = (x, y, z) => { const p = V(x, y, z).project(camera); return [+((p.x + 1) / 2).toFixed(3), +((1 - p.y) / 2).toFixed(3), +p.z.toFixed(3)]; };
   window.__tour = tour;
+  window.__unproj = (sx, sy, dist) => { const v = V(sx * 2 - 1, 1 - sy * 2, 0.5).unproject(camera).sub(camera.position).normalize(); return camera.position.clone().addScaledVector(v, dist).toArray().map(Math.round); };
   window.__ship = ship;
   window.__arch = arch;
 });

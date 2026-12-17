@@ -42,7 +42,8 @@ function buildModel(mat) {
   // 곤돌라: 나무 선실 + 불 켜진 창 줄 + 앞 등불
   p.push(at(box(2.6, 1.9, 7.2, WOOD), 0, -6.1, 0.4));
   p.push(at(box(3, 0.35, 7.8, COL.trim), 0, -5.05, 0.4), at(box(2.8, 0.3, 7.6, RIB), 0, -7.15, 0.4));
-  for (const s of [-1, 1]) for (let k = 0; k < 3; k++) p.push(at(box(0.15, 0.7, 1.1, COL.door, 1, 1), s * 1.33, -5.9, -1.6 + k * 2));
+  for (const s of [-1, 1]) for (let k = 0; k < 4; k++) p.push(at(box(0.15, 0.9, 1.1, COL.door, 1, 1), s * 1.33, -5.9, -2.3 + k * 1.75));
+  p.push(at(box(1.8, 0.9, 0.15, COL.door, 1, 1), 0, -5.9, 4.05));   // 앞 유리창
   // 매다는 줄
   for (const [x, z] of [[-1.1, -2.6], [1.1, -2.6], [-1.1, 3.4], [1.1, 3.4]]) p.push(at(box(0.12, 2.6, 0.12, RIB), x, -4, z));
   // 꼬리 축
@@ -64,29 +65,32 @@ function buildModel(mat) {
   group.add(body, prop);
   // 곤돌라 앞 작은 크리스탈 등불: 모델에 붙는 후광 (뷰 공간 빌보드라 부모 위치를 따라감)
   // 뷰 공간 빌보드라 부모 scale이 크기에 적용되지 않음 → 크기를 직접 작게
-  const lamp = halo({ pos: V(0, -6.4, 4.6), size: 4.2, strength: 0.7, color: PALETTE.crystal.glow, round: true });
-  group.add(lamp);
+  const lamp = halo({ pos: V(0, -6.4, 4.6), size: 7, strength: 0.8, color: PALETTE.crystal.glow, round: true });
+  // 항해등: 기수(차가운 흰색)와 꼬리(핑크) 작은 발광점
+  const navFront = halo({ pos: V(0, 0, 11.4), size: 4.5, strength: 1.4, color: PALETTE.crystal.hi, round: true });
+  const navTail = halo({ pos: V(0, 4.9, -9.6), size: 4, strength: 1.3, color: PALETTE.crystal.glow, round: true });
+  group.add(lamp, navFront, navTail);
   return { group, prop };
 }
 
 /* ---------- 빛 자국: 지나간 자리에 남는 입자, 서서히 커지며 사라짐 ---------- */
-function makeTrail(count = 64) {
+function makeTrail(count = 64, scale = 1) {
   const quad = new THREE.PlaneGeometry(1, 1);
   const aT = new Float32Array(count * 4).fill(-999);
   const attr = new THREE.InstancedBufferAttribute(aT, 4).setUsage(THREE.DynamicDrawUsage);
   quad.setAttribute('aT', attr);
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: SHARED.uTime, uLife: { value: 2.6 }, uColor: { value: new THREE.Color(PALETTE.crystal.glow) }, uHi: { value: new THREE.Color(PALETTE.crystal.hi) } },
+    uniforms: { uTime: SHARED.uTime, uLife: { value: 2.6 }, uScale: { value: scale }, uColor: { value: new THREE.Color(PALETTE.crystal.glow) }, uHi: { value: new THREE.Color(PALETTE.crystal.hi) } },
     vertexShader: /* glsl */`
       attribute vec4 aT;
-      uniform float uTime, uLife;
+      uniform float uTime, uLife, uScale;
       varying vec2 vUv; varying float vA;
       void main() {
         float age = (uTime - aT.w) / uLife;
         vA = (1. - clamp(age, 0., 1.)) * step(0., age) * step(age, 1.);
         vec4 mv = viewMatrix * vec4(aT.xyz + vec3(0., age * 1.5, 0.), 1.);
-        mv.xy += position.xy * (2.4 + age * 5.);
+        mv.xy += position.xy * (2.4 + age * 5.) * uScale;
         vUv = uv;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -96,7 +100,7 @@ function makeTrail(count = 64) {
       void main() {
         float r = length(vUv - .5) * 2.;
         float a = exp(-r * r * 3.5) * vA * vA;
-        gl_FragColor = vec4(mix(uColor, uHi, vA * .4) * a * .07, 1.);
+        gl_FragColor = vec4(mix(uColor, uHi, vA * .5) * a * .085, 1.);
       }`,
   });
   const mesh = new THREE.InstancedMesh(quad, mat, count);
@@ -117,7 +121,7 @@ export function createAirship(scene, { mat, scale = 0.8, avoid = null, still = f
   const { group, prop } = buildModel(mat);
   group.scale.setScalar(scale);
   scene.add(group);
-  const trail = makeTrail(still ? 1 : 360);
+  const trail = makeTrail(still ? 1 : 360, scale * 0.6);
   scene.add(trail.mesh);
 
   let orbit = null;        // { center, R, h, w(각속도) }
@@ -181,7 +185,7 @@ export function createAirship(scene, { mat, scale = 0.8, avoid = null, still = f
 
     // 꼬리 뒤 빛 자국: 시간이 아니라 이동 거리마다 하나씩 → 빨리 날아도 구슬처럼 끊기지 않음
     spawnAcc += pos.distanceTo(prev);
-    if (!still && spawnAcc > 0.7) {
+    if (!still && spawnAcc > 0.7 * scale) {
       spawnAcc = 0;
       trail.push(tmp.copy(pos).addScaledVector(tangent, -13.5 * scale));
     }
@@ -191,4 +195,4 @@ export function createAirship(scene, { mat, scale = 0.8, avoid = null, still = f
 }
 
 /** 섬 선회 궤도 */
-export const orbitFor = (center, r, extra = {}) => ({ center, R: r * 2.3 + 14, h: r * 0.8 + 10, w: 0.32 * (40 / (r * 2.3 + 14)), ...extra });
+export const orbitFor = (center, r, extra = {}) => { const R = r * 1.8 + 34; return { center, R, h: r * 0.6 + 16, w: 15 / R, ...extra }; };
