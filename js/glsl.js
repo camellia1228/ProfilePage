@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { PALETTE, WORLD } from './theme.js';
 
-export const MAX_LIGHTS = 12;
+export const MAX_LIGHTS = 16;
 
 const col = (hex) => new THREE.Color(hex);
 

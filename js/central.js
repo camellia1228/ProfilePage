@@ -6,6 +6,7 @@ import { addCrystalLight } from './glsl.js';
 import { islandGeometry, rockPrism, stoneBox, mergeRock, rockMaterial } from './terrain.js';
 import { crystalMaterial, crystalCluster, burst, godRays, motes, halo, lamps } from './crystal.js';
 import { mistFall } from './clouds.js';
+import { createHouse } from './house.js';
 import { rng } from './utils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -83,15 +84,15 @@ export function createCentralIsland(scene, { mobile = false } = {}) {
       put(rocks, stoneBox(5.2, 0.8, 1.3, STONE), V(q.x, q.y + 6.6, q.z), tangentRot(a + 0.0225));
     }
   }
-  // 3) 부서진 관측탑: 가장자리 오른쪽, 위가 깨진 탑 + 창 불빛
+  // 3) 집: 3층 팔각 탑 (house.js). 정면(문)이 첫 화면 카메라 쪽을 봄
+  const house = createHouse();
   {
-    const a = front + 0.55, p = rimAt(a, 0.9);
-    const rot = tangentRot(a);
-    put(rocks, stoneBox(6, 3, 6, STONE, 0.9), V(p.x, p.y + 1.2, p.z), rot);
-    put(rocks, stoneBox(4.4, 16, 4.4, STONE), V(p.x, p.y + 10, p.z), rot);
-    put(rocks, stoneBox(5.2, 1, 5.2, STONE, 1.1), V(p.x, p.y + 18.4, p.z), rot);
-    put(rocks, stoneBox(1.4, 4, 1.4, STONE), V(p.x + 1.6, p.y + 20.5, p.z + 1.2), rot, 0.15);
-    lampPts.push(V(p.x + Math.cos(a) * 2.3, p.y + 12, p.z + Math.sin(a) * 2.3), V(p.x + Math.cos(a) * 2.3, p.y + 6, p.z + Math.sin(a) * 2.3));
+    const a = front + 0.5, r = body.outlineAt(a) * 0.66;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    house.group.position.set(x, body.surface(x, z).y - 0.6, z);
+    const facing = Math.atan2(WORLD.heroCam[2] - z, WORLD.heroCam[0] - x);
+    house.group.rotation.y = -facing;
+    group.add(house.group);
   }
   // 4) 절벽 계단: 가장자리에서 절벽 면을 지그재그로 타고 내려감
   {
@@ -174,8 +175,10 @@ export function createCentralIsland(scene, { mobile = false } = {}) {
   }
 
   scene.add(group);
+  house.addLights();
   return {
     group,
+    house,
     pickable: rockMesh,
     spireTip: spireBase.clone().addScaledVector(spireDir, cfg.spire + 42),
     radius: R,

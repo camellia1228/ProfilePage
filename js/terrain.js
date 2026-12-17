@@ -271,19 +271,37 @@ export const mergeRock = (geos) => mergeGeometries(geos.map((g) => (g.index ? g.
 /* ---------- 바위 재질 ---------- */
 let rockMat = null;
 export function rockMaterial() {
-  if (rockMat) return rockMat;
-  rockMat = new THREE.ShaderMaterial({
+  return rockMat ??= makeRockMaterial();
+}
+
+/**
+ * 바위 셰이더 공장. emissive: 정점 속성 emit(0~1)만큼 창문 불빛처럼 빛남 (uEmit로 밝기 조절)
+ * strata: 절벽 지층 띠 세기 (다듬은 돌은 약하게)
+ */
+export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
+  return new THREE.ShaderMaterial({
     vertexColors: true,
+    defines: emissive ? { EMIT: '' } : {},
     uniforms: {
       ...SHARED,
       uAmbSky: { value: C(PALETTE.rock.ambientSky) },
       uAmbGround: { value: C(PALETTE.rock.ambientGround) },
       uMoonRim: { value: WORLD.moonRim },
       uFill: { value: C(PALETTE.rock.fill) },
+      uStrata: { value: strata },
+      uEmit: { value: 1 },
+      uEmitColor: { value: C(PALETTE.crystal.hi) },
     },
     vertexShader: /* glsl */`
       varying vec3 vWorld; varying vec3 vCol; varying vec3 vNrm;
+      #ifdef EMIT
+        attribute float emit;
+        varying float vEmit;
+      #endif
       void main() {
+        #ifdef EMIT
+          vEmit = emit;
+        #endif
         vec4 p = vec4(position, 1.);
         vec3 nl = normal;
         #ifdef USE_INSTANCING
@@ -300,9 +318,12 @@ export function rockMaterial() {
       ${NOISE}
       ${ATMOSPHERE}
       ${LIGHTS}
-      uniform vec3 uAmbSky, uAmbGround, uFill;
-      uniform float uMoonRim;
+      uniform vec3 uAmbSky, uAmbGround, uFill, uEmitColor;
+      uniform float uMoonRim, uStrata, uEmit;
       varying vec3 vWorld; varying vec3 vCol; varying vec3 vNrm;
+      #ifdef EMIT
+        varying float vEmit;
+      #endif
       void main() {
         vec3 v = normalize(cameraPosition - vWorld);
         // 부드러운 법선 + 각진 법선 반반: 깎인 면은 살리되 복셀 계단처럼 보이지 않게
@@ -314,7 +335,7 @@ export function rockMaterial() {
         float sy = vWorld.y + vWorld.x * .06 + noise3(vWorld * vec3(.02, .0, .02)) * 8.;
         float strata = noise3(vec3(0., sy * .32, 0.)) * .6 + noise3(vec3(2., sy * 1.1, 0.)) * .4;
         float vertical = 1. - abs(n.y);           // 절벽 면에서만 지층이 보이게
-        vec3 base = vCol * (.8 + .36 * grain) * mix(1., .45 + 1.05 * strata, vertical * .9);
+        vec3 base = vCol * (.8 + .36 * grain) * mix(1., .45 + 1.05 * strata, vertical * .9 * uStrata);
 
         vec3 c = base * mix(uAmbGround, uAmbSky, n.y * .5 + .5) * 2.2;
         float ndm = dot(n, uMoonDir);
@@ -327,8 +348,13 @@ export function rockMaterial() {
         // 달 쪽을 향한 가장자리에 차가운 림 → 실루엣 분리
         c += uMoonColor * rim * smoothstep(-.4, .5, ndm) * uMoonRim * (.45 + .55 * smoothstep(-.2, .6, n.y + .3));
         c += crystalLight(base, vWorld, n, v, rim);
-        gl_FragColor = vec4(applyFog(c, vWorld, 1.), 1.);
+        #ifdef EMIT
+          // 창문 불빛: 안쪽에서 새어 나오는 크리스탈 빛 (안개에 덜 묻힘)
+          c = mix(c, uEmitColor * uEmit * (.75 + .25 * grain), vEmit);
+          gl_FragColor = vec4(applyFog(c, vWorld, 1. - vEmit * .4), 1.);
+        #else
+          gl_FragColor = vec4(applyFog(c, vWorld, 1.), 1.);
+        #endif
       }`,
   });
-  return rockMat;
 }

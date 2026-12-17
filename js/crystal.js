@@ -132,11 +132,13 @@ export function godRays(rand, { origin, count = 14, length = [120, 260], width =
     vertexShader: /* glsl */`
       attribute vec4 aRay; attribute vec2 aW;
       uniform vec3 uOrigin; uniform float uTime;
-      varying vec2 vUv; varying float vSeed;
+      varying vec2 vUv; varying float vSeed; varying float vNear;
       void main() {
         vec3 axis = normalize(aRay.xyz);
         float y = position.y + .5;
         vec3 mid = uOrigin + axis * aRay.w * .5;
+        // 가까이서는 얇은 막대로 보이므로 사라지게 (멀리서 보는 대기감 전용)
+        vNear = smoothstep(220., 480., distance(cameraPosition, uOrigin));
         vec3 side = normalize(cross(axis, normalize(cameraPosition - mid)));
         float w = aW.x * mix(.25, 1.8, y);
         vec3 p = uOrigin + axis * aRay.w * y + side * position.x * w;
@@ -145,11 +147,12 @@ export function godRays(rand, { origin, count = 14, length = [120, 260], width =
       }`,
     fragmentShader: /* glsl */`
       uniform vec3 uColor; uniform float uStrength, uTime;
-      varying vec2 vUv; varying float vSeed;
+      varying vec2 vUv; varying float vSeed; varying float vNear;
       void main() {
+        if (vNear < .01) discard;
         float edge = 1. - abs(vUv.x - .5) * 2.;
         float a = pow(edge, 2.) * pow(1. - vUv.y, 1.8) * smoothstep(0., .08, vUv.y);
-        a *= .6 + .4 * sin(uTime * .35 + vSeed);
+        a *= (.6 + .4 * sin(uTime * .35 + vSeed)) * vNear;
         gl_FragColor = vec4(uColor * a * uStrength, 1.);
       }`,
   });

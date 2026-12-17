@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { $, rng, reducedMotion } from './utils.js';
 import { createDebris } from './debris.js';
 import { SHARED } from './glsl.js';
+import { WORLD } from './theme.js';
 import { createStage } from './stage.js';
 import { createSky } from './sky.js';
 import { createClouds, createCloudBanks } from './clouds.js';
@@ -42,7 +43,7 @@ const still = reducedMotion();
 // 임시 고정 카메라 (5단계에서 camera-rig.js로 교체)
 const HERO = stage.mobile
   ? { pos: [-40, 25, 900], look: [-4, 140, 0] }
-  : { pos: [-90, 20, 700], look: [-168, 128, 0] };
+  : { pos: WORLD.heroCam, look: [-168, 128, 0] };
 camera.position.set(...HERO.pos);
 camera.lookAt(...HERO.look);
 

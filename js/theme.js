@@ -47,6 +47,7 @@ export const WORLD = {
   fogDensity: 0.00105,  // 거리 안개
   moonDir: [-0.42, 0.34, -0.84], // 달이 있는 방향 (중앙섬 뒤쪽 왼편 → 역광 림라이트)
   moonRim: 1.1,
+  heroCam: [-90, 20, 700],  // 첫 화면 카메라 위치 (집 정면 방향 계산에도 사용)
 
   central: {
     radius: 112,
