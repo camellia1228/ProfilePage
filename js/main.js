@@ -8,6 +8,8 @@ import { createStage } from './stage.js';
 import { createSky } from './sky.js';
 import { createClouds, createCloudBanks } from './clouds.js';
 import { createCentralIsland } from './central.js';
+import { createArchipelago } from './archipelago.js';
+import { PROJECTS } from './config.js';
 
 const stage = createStage($('#scene'));
 const { renderer, scene, camera } = stage;
@@ -33,16 +35,20 @@ const banks = (() => {
   }
   return createCloudBanks(scene, list, r);
 })();
+const arch = createArchipelago(scene, { projects: PROJECTS, central, mobile: stage.mobile });
 const debris = createDebris(scene, rng(321), [{
   center: new THREE.Vector3(0, 0, 0),
   edge: central.radius, reach: 260, yBand: [central.top - 110, central.top + 130],
   rocks: stage.mobile ? 12 : 20, shards: stage.mobile ? 10 : 18,
-}]);
+}, ...arch.islands.map((it) => ({
+  center: it.center, edge: it.radius, reach: 40, yBand: [-25, 20],
+  rocks: stage.mobile ? 2 : 4, shards: 2,
+}))]);
 const still = reducedMotion();
 
 // 임시 고정 카메라 (5단계에서 camera-rig.js로 교체)
 const HERO = stage.mobile
-  ? { pos: [-40, 30, 1000], look: [-4, 195, 0] }
+  ? { pos: [-50, 60, 1300], look: [-5, 110, 0] }   // 모바일: 탑은 위쪽 중앙, 아래 40%는 텍스트 자리
   : { pos: WORLD.heroCam, look: [-195, 192, 0] };
 camera.position.set(...HERO.pos);
 camera.lookAt(...HERO.look);
@@ -56,6 +62,7 @@ function frame(now) {
   sky.update(camera);
   debris.update(t, still);
   banks.update(camera);
+  arch.update(timer.getDelta());
   renderer.info.reset();
   stage.render(t);
   requestAnimationFrame(frame);
@@ -69,4 +76,8 @@ renderer.compileAsync(scene, camera).then(() => {
   window.__scene = scene;
   window.__cam =(x, y, z, lx, ly, lz) => { camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); };
   window.__stats = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, programs: renderer.info.programs.length });
+  // 월드 좌표 → 화면 비율 (0~1, 위쪽이 0). 구도 맞출 때 사용
+  window.__proj = (x, y, z) => { const p = new THREE.Vector3(x, y, z).project(camera); return [+((p.x + 1) / 2).toFixed(3), +((1 - p.y) / 2).toFixed(3), +p.z.toFixed(3)]; };
+  window.__arch = arch;
+  window.__unproj = (sx, sy, dist) => { const v = new THREE.Vector3(sx * 2 - 1, 1 - sy * 2, 0.5).unproject(camera).sub(camera.position).normalize(); return camera.position.clone().addScaledVector(v, dist).toArray().map(Math.round); };
 });

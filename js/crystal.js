@@ -9,15 +9,23 @@ const C = (hex) => new THREE.Color(hex);
 const CR = PALETTE.crystal;
 
 /* ---------- 재질 ---------- */
-export function crystalMaterial(power = 1) {
+/** hex를 주면 그 색을 몸통으로 심부·발광·하이라이트를 만듭니다 (프로젝트 섬마다 다른 크리스탈) */
+export function crystalTones(hex) {
+  if (!hex) return { deep: C(CR.deep), body: C(CR.body), glow: C(CR.glow), hi: C(CR.hi) };
+  const body = C(hex), white = C('#FFFFFF');
+  return { deep: body.clone().multiplyScalar(0.22), body, glow: body.clone().lerp(white, 0.32), hi: body.clone().lerp(white, 0.72) };
+}
+
+export function crystalMaterial(power = 1, hex = null) {
+  const t = crystalTones(hex);
   return new THREE.ShaderMaterial({
     uniforms: {
       ...SHARED,
       uPower: { value: power },
-      uDeep: { value: C(CR.deep) },
-      uBody: { value: C(CR.body) },
-      uGlow: { value: C(CR.glow) },
-      uHi: { value: C(CR.hi) },
+      uDeep: { value: t.deep },
+      uBody: { value: t.body },
+      uGlow: { value: t.glow },
+      uHi: { value: t.hi },
     },
     vertexShader: /* glsl */`
       attribute float aH;

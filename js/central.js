@@ -232,5 +232,7 @@ export function createCentralIsland(scene, { mobile = false } = {}) {
     radius: R,
     top: TOP,
     lights,
+    // 가장자리 한 점 (사슬·다리 잔해를 걸 위치). a: 각도, t: 반지름 비율
+    rimPoint: (a, t = 0.98) => { const r = body.outlineAt(a) * t; return V(Math.cos(a) * r, body.rimY - 1, Math.sin(a) * r); },
   };
 }
