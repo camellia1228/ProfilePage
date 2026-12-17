@@ -254,10 +254,11 @@ export function lamps(rand, points, { size = 1.6, strength = 1.6 } = {}) {
 }
 
 /* ---------- 후광: 크리스탈 주변 공기가 빛나는 느낌 ---------- */
-export function halo({ pos, size, strength = 0.25 }) {
+export function halo({ pos, size, strength = 0.25, color = CR.body, round = false }) {
+  const stretch = round ? 1 : 1.5;  // 기본은 세로로 긴 빛, round면 둥근 빛
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: C(CR.body) }, uStrength: { value: strength } },
+    uniforms: { uColor: { value: C(color) }, uStrength: { value: strength }, uStretch: { value: 1 / stretch } },
     vertexShader: /* glsl */`
       varying vec2 vUv;
       void main() {
@@ -267,17 +268,17 @@ export function halo({ pos, size, strength = 0.25 }) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
-      uniform vec3 uColor; uniform float uStrength;
+      uniform vec3 uColor; uniform float uStrength, uStretch;
       varying vec2 vUv;
       void main() {
         vec2 q = (vUv - .5) * 2.;
-        q.y *= .65; // 세로로 긴 빛
+        q.y *= uStretch;
         float r = length(q);
         float a = exp(-r * r * 3.5) * .7 + exp(-r * 9.) * .5;
         gl_FragColor = vec4(uColor * a * uStrength, 1.);
       }`,
   });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * 1.5), mat);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * stretch), mat);
   mesh.position.copy(pos);
   mesh.frustumCulled = false;
   mesh.renderOrder = 4;

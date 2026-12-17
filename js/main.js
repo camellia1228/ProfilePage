@@ -42,8 +42,8 @@ const still = reducedMotion();
 
 // 임시 고정 카메라 (5단계에서 camera-rig.js로 교체)
 const HERO = stage.mobile
-  ? { pos: [-40, 25, 900], look: [-4, 140, 0] }
-  : { pos: WORLD.heroCam, look: [-168, 128, 0] };
+  ? { pos: [-40, 30, 1000], look: [-4, 195, 0] }
+  : { pos: WORLD.heroCam, look: [-195, 192, 0] };
 camera.position.set(...HERO.pos);
 camera.lookAt(...HERO.look);
 
