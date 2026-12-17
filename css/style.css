@@ -1,0 +1,41 @@
+/* 색·수치는 이 :root 한 곳에서. 규칙 하나: 어두운 반투명 + 1px 헤어라인 + radius 2px */
+:root {
+  --opera: #E4007F;
+  --bg: #0A0612;
+  --w100: rgba(255, 255, 255, 1);
+  --w72: rgba(255, 255, 255, .72);
+  --w48: rgba(255, 255, 255, .48);
+  --w28: rgba(255, 255, 255, .28);
+  --w14: rgba(255, 255, 255, .14);
+  --w06: rgba(255, 255, 255, .06);
+  --panel: rgba(10, 6, 18, .55);
+  --line: 1px solid var(--w14);
+  --radius: 2px;
+
+  --f-display: 'Instrument Serif', 'Pretendard Variable', serif;
+  --f-text: 'Pretendard Variable', 'Noto Sans KR', sans-serif;
+  --f-mono: 'IBM Plex Mono', 'Pretendard Variable', monospace;
+
+  --ease: cubic-bezier(.22, .9, .24, 1);
+  --gutter: clamp(16px, 4vw, 56px);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--bg); color: var(--w100); }
+body { font-family: var(--f-text); font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+
+#scene { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
+
+#loader {
+  position: fixed; inset: 0; z-index: 50; background: var(--bg);
+  display: grid; place-content: center; justify-items: center; gap: 14px;
+  transition: opacity 1.2s var(--ease), visibility 0s linear 1.2s;
+}
+#loader .loader-line { width: 1px; height: 56px; background: linear-gradient(var(--w06), var(--opera)); transform-origin: top; animation: drip 1.6s var(--ease) infinite; }
+#loader .loader-label { font: 400 11px/1 var(--f-mono); letter-spacing: .14em; color: var(--w48); }
+body.ready #loader { opacity: 0; visibility: hidden; }
+@keyframes drip { 0% { transform: scaleY(0); } 60% { transform: scaleY(1); } 100% { transform: scaleY(1); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #loader .loader-line { animation: none; }
+}
