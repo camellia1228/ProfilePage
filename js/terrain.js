@@ -278,12 +278,19 @@ export function rockMaterial() {
  * 바위 셰이더 공장. emissive: 정점 속성 emit(0~1)만큼 창문 불빛처럼 빛남 (uEmit로 밝기 조절)
  * strata: 절벽 지층 띠 세기 (다듬은 돌은 약하게)
  */
-export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
+export function makeRockMaterial({ emissive = false, strata = 1, fade = false, axis = null } = {}) {
+  const defines = {};
+  if (emissive) defines.EMIT = '';
+  if (fade) defines.FADE = '';                 // uAlpha로 서서히 사라지게 (탑 열림 때 벽판)
+  if (axis) defines.AXIS = '';                 // 탑 축 가까이 안쪽을 향한 면(실내 벽)에는 림을 끔
   return new THREE.ShaderMaterial({
     vertexColors: true,
-    defines: emissive ? { EMIT: '' } : {},
+    transparent: fade,
+    defines,
     uniforms: {
       ...SHARED,
+      uAlpha: { value: 1 },
+      uAxis: { value: new THREE.Vector3(axis?.x ?? 0, axis?.r ?? 0, axis?.z ?? 0) },   // (x, 반지름, z)
       uAmbSky: { value: C(PALETTE.rock.ambientSky) },
       uAmbGround: { value: C(PALETTE.rock.ambientGround) },
       uMoonRim: { value: WORLD.moonRim },
@@ -321,7 +328,13 @@ export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
       ${ATMOSPHERE}
       ${LIGHTS}
       uniform vec3 uAmbSky, uAmbGround, uFill, uEmitColor, uVeinColor;
-      uniform float uMoonRim, uStrata, uEmit, uVein;
+      uniform float uMoonRim, uStrata, uEmit, uVein, uAlpha;
+      uniform vec3 uAxis;
+      #ifdef FADE
+        #define ALPHA uAlpha
+      #else
+        #define ALPHA 1.
+      #endif
       varying vec3 vWorld; varying vec3 vCol; varying vec3 vNrm;
       #ifdef EMIT
         varying float vEmit;
@@ -347,6 +360,12 @@ export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
         c += base * uFill * max(dot(n, fillDir), 0.) * 1.3;
         // 림은 실루엣이 되는 세로 면에만: 비스듬히 보이는 수평 윗면 전체가 하얗게 뜨지 않게
         float rim = pow(1. - max(dot(n, v), 0.), 2.5) * smoothstep(.85, .35, n.y);
+        #ifdef AXIS
+          // 실내 면(벽·천장): 탑 축에서 반지름 안쪽이면서 바깥을 향하지 않는 면 → 비스듬히 봐도 하얗게 뜨지 않게
+          vec2 rel = vWorld.xz - uAxis.xz;
+          float dl = max(length(rel), 1e-3);
+          rim *= 1. - step(dl, uAxis.y) * (1. - smoothstep(.1, .5, dot(n.xz, rel / dl)));
+        #endif
         // 달 쪽을 향한 가장자리에 차가운 림 → 실루엣 분리
         c += uMoonColor * rim * smoothstep(-.4, .5, ndm) * uMoonRim * (.45 + .55 * smoothstep(-.2, .6, n.y + .3));
         c += crystalLight(base, vWorld, n, v, rim);
@@ -362,9 +381,9 @@ export function makeRockMaterial({ emissive = false, strata = 1 } = {}) {
         #ifdef EMIT
           // 창문 불빛: 안쪽에서 새어 나오는 크리스탈 빛 (안개에 덜 묻힘)
           c = mix(c, uEmitColor * uEmit * (.75 + .25 * grain), vEmit);
-          gl_FragColor = vec4(applyFog(c, vWorld, 1. - vEmit * .4), 1.);
+          gl_FragColor = vec4(applyFog(c, vWorld, 1. - vEmit * .4), ALPHA);
         #else
-          gl_FragColor = vec4(applyFog(c, vWorld, 1.), 1.);
+          gl_FragColor = vec4(applyFog(c, vWorld, 1.), ALPHA);
         #endif
       }`,
   });

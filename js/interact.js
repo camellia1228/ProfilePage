@@ -7,7 +7,10 @@ import { esc, pad } from './utils.js';
  * targets: [{ object, id }]  — id: 'home' 또는 섬 번호
  * labels: [{ id, name, num, anchor(Vector3) }]
  */
-export function createInteract({ canvas, camera, targets, labels, layer, onHover, onSelect, onEmpty }) {
+/**
+ * first: 먼저 물어보는 처리기 (열린 탑 실내). { hover(ray) → 물건 위면 true, click(ray) → 처리했으면 true }
+ */
+export function createInteract({ canvas, camera, targets, labels, layer, onHover, onSelect, onEmpty, first = null }) {
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const objects = targets.map((t) => t.object);
@@ -48,6 +51,8 @@ export function createInteract({ canvas, camera, targets, labels, layer, onHover
     down = null;
     if (!ok) return;
     toNdc(e);
+    ray.setFromCamera(ndc, camera);
+    if (first?.click(ray)) return;
     const id = pick();
     if (id !== null) onSelect(id);
     else onEmpty?.();
@@ -57,7 +62,11 @@ export function createInteract({ canvas, camera, targets, labels, layer, onHover
   return {
     /** 매 프레임: 호버 판정(마우스가 움직였을 때만) + 이름표 위치 */
     update({ active = null, visited = new Set(), hidden = false } = {}) {
-      if (moved && inside) { moved = false; setHover(pick()); }
+      if (moved && inside) {
+        moved = false;
+        ray.setFromCamera(ndc, camera);
+        setHover(first?.hover(ray) ? 'interior' : pick());
+      }
       const w = innerWidth, h = innerHeight;
       for (let i = 0; i < els.length; i++) {
         const l = labels[i], el = els[i];

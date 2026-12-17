@@ -13,7 +13,9 @@ import { createAirship, orbitFor } from './airship.js';
 import { buildSections } from './sections.js';
 import { createTour, frameView } from './tour.js';
 import { createInteract } from './interact.js';
-import { PROJECTS } from './config.js';
+import { createInterior } from './house-interior.js';
+import { createHouseInteraction } from './house-interaction.js';
+import { PROJECTS, ME } from './config.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const still = reducedMotion();
@@ -44,6 +46,8 @@ const banks = (() => {
   return createCloudBanks(scene, list, r);
 })();
 const arch = createArchipelago(scene, { projects: PROJECTS, central, mobile: stage.mobile });
+const house = central.house;
+const headY = (y) => house.group.localToWorld(V(0, y, 0)).y;
 const debris = createDebris(scene, rng(321), [{
   center: V(0, 0, 0),
   edge: central.radius, reach: 260, yBand: [central.top - 110, central.top + 130],
@@ -51,7 +55,11 @@ const debris = createDebris(scene, rng(321), [{
 }, ...arch.islands.map((it) => ({
   center: it.center, edge: it.radius, reach: 40, yBand: [-25, 20],
   rocks: stage.mobile ? 2 : 4, shards: 2,
-}))]);
+}))], {
+  // 탑이 열리면 중앙섬 파편이 머리 높이의 고리 3개로 정렬해 돎
+  orbit: { center: V(0, 0, 0), radius: [92, 150], y: [headY(house.floorY[0]) - 20, headY(house.headTop) + 60] },
+});
+const interior = createInterior(house, { projects: PROJECTS, me: ME });
 
 /* ---------- 하늘배 ---------- */
 const HUB = V(0, central.top, 0);                       // 중앙섬 궤도 중심 (같은 객체 = 피해 갈 대상)
@@ -118,6 +126,26 @@ for (const m of [towerHit, islandHit]) { m.visible = false; m.updateMatrixWorld(
 
 const visited = new Set();
 const goStop = (k) => tour.goTo(k);
+
+/* ---------- 탑 열림 ---------- */
+// 열린 탑 시점: 정면(열린 벽 쪽) 위에서 비스듬히 세 층 단면을 내려다봄
+const openPose = () => {
+  const m = stage.mobile || innerWidth / innerHeight < 0.9;
+  // 머리 꼭대기 처마 판이 뚜껑 역할을 하므로 너무 높이 오르지 않고, 가운데 층보다 조금 위에서 비스듬히
+  const tgt = house.group.localToWorld(V(0, house.floorY[1] + 6, 0));
+  const front = V(1, 0, 0).applyQuaternion(house.group.quaternion);
+  const angle = Math.atan2(front.x, front.z) - 0.18;
+  // 내려다보는 각이 크면 위층 바닥이 뒤 벽을 가리므로 약 5도만
+  return frameView(camera, tgt, m ? { angle, dist: 250, elev: 24, up: 0.3 } : { angle, dist: 158, elev: 14, right: 0.3 });
+};
+const houseUI = createHouseInteraction({
+  house, interior, debris, scene, camera, still,
+  onFly: (i) => goStop(i + 1),
+  onCameraOpen: () => tour.view(openPose()),
+  onCameraClose: () => tour.view(null),
+});
+let autoOpened = false;
+
 const interact = createInteract({
   canvas: renderer.domElement, camera, layer: $('#labels'),
   targets: [
@@ -125,8 +153,14 @@ const interact = createInteract({
     { object: towerHit, id: 'home' }, { object: islandHit, id: 'home' },
   ],
   labels: arch.islands.map((it) => ({ id: it.index, num: it.index + 1, name: it.project.name, anchor: it.top.clone().add(V(0, 9, 0)) })),
-  onHover: (id) => arch.setHover(typeof id === 'number' ? id : -1),
-  onSelect: (id) => goStop(id === 'home' ? HOME : id + 1),
+  first: houseUI,                           // 탑이 열려 있으면 실내 물건·바깥 클릭(닫기)을 먼저 처리
+  onHover: (id) => { arch.setHover(typeof id === 'number' ? id : -1); houseUI.setTowerHover(id === 'home'); },
+  onSelect: (id) => {
+    if (id !== 'home') return goStop(id + 1);
+    // 탑: 이미 중앙섬 정류장이면 바로 열고, 아니면 날아가서 도착하면 자동으로 열림
+    if (tour.stop === HOME && tour.arrived) houseUI.open();
+    else goStop(HOME);
+  },
   onEmpty: () => goStop(0),                 // 빈 하늘 클릭 → 첫 화면 전체 조망
 });
 // 전체 보기 버튼·로고·목록 행: data-go 정류장으로
@@ -134,7 +168,13 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]');
   if (b) { e.preventDefault(); goStop(+b.dataset.go); }
 });
-addEventListener('keydown', (e) => { if (e.key === 'Escape') goStop(0); });
+// Esc: 설명 패널 → 열린 탑 → 첫 화면 순서로 한 단계씩
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (document.querySelector('#info-panel.on')) houseUI.hidePanel();
+  else if (houseUI.isOpen) houseUI.close();
+  else goStop(0);
+});
 
 /* ---------- 프레임 ---------- */
 let activeStop = -1, shipStop = -1;
@@ -165,7 +205,11 @@ function frame(now) {
   }
   if (arrived) stops[k].el.classList.add('active');
   if (arrived && stops[k].kind === 'project' && !visited.has(stops[k].index)) { visited.add(stops[k].index); arch.setVisited(stops[k].index); }
-  interact.update({ active: arrived && stops[k].kind === 'project' ? stops[k].index : null, visited, hidden: stops[k].kind === 'footer' });
+  interact.update({ active: arrived && stops[k].kind === 'project' ? stops[k].index : null, visited, hidden: stops[k].kind === 'footer' || houseUI.isOpen });
+  // 탑: 투어로 중앙섬 정류장에 도착하면 자동으로 열림, 떠나면 닫힘
+  if (tour.heading !== HOME) { if (houseUI.isOpen) houseUI.close(); autoOpened = false; }
+  else if (arrived && k === HOME && !autoOpened) { autoOpened = true; houseUI.open(); }
+  houseUI.update(dt, t);
 
   sky.update(camera);
   debris.update(t, still);
@@ -185,6 +229,8 @@ renderer.compileAsync(scene, camera).then(() => {
   window.__stats = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, programs: renderer.info.programs.length });
   window.__proj = (x, y, z) => { const p = V(x, y, z).project(camera); return [+((p.x + 1) / 2).toFixed(3), +((1 - p.y) / 2).toFixed(3), +p.z.toFixed(3)]; };
   window.__tour = tour;
+  window.__house = houseUI;
+  window.__interior = interior;
   window.__unproj = (sx, sy, dist) => { const v = V(sx * 2 - 1, 1 - sy * 2, 0.5).unproject(camera).sub(camera.position).normalize(); return camera.position.clone().addScaledVector(v, dist).toArray().map(Math.round); };
   window.__ship = ship;
   window.__arch = arch;

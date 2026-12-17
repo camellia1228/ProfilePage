@@ -37,7 +37,8 @@ function shapes(rand) {
 /**
  * fields: [{ center, edge(섬 반지름), reach(가장자리 밖으로 퍼지는 거리), yBand: [min,max], rocks, shards }]
  */
-export function createDebris(scene, rand, fields, { power = 1.2 } = {}) {
+export function createDebris(scene, rand, fields, { power = 1.2, orbit = null } = {}) {
+  // orbit: { center, radius: [min,max], y: [min,max] } — 첫 필드(중앙섬) 파편이 탑 열림 때 정렬할 궤도
   const geos = shapes(rand);
   const shard = prismGeometry(rand, { sides: 6, len: 1, rad: 0.18, tip: 0.45, bury: 0.6, jitter: 0.12, taper: 0.9 });
   shard.translate(0, -0.3, 0);
@@ -52,7 +53,18 @@ export function createDebris(scene, rand, fields, { power = 1.2 } = {}) {
     const y = yMid + (rand() * 2 - 1) * yHalf * (0.4 + d / f.reach);
     return { p: new THREE.Vector3(f.center.x + Math.cos(a) * r, f.center.y + y, f.center.z + Math.sin(a) * r), d: d / f.reach };
   };
-  for (const f of fields) {
+  // 궤도 자리: 고리 3개에 나눠 같은 방향으로 돌게 (각도는 원래 자리 방향을 이어받아 이동 거리가 짧게)
+  const orbitSlot = (p) => {
+    if (!orbit) return null;
+    const ring = Math.floor(rand() * 3);
+    const r = orbit.radius[0] + (orbit.radius[1] - orbit.radius[0]) * (ring / 2) + (rand() - 0.5) * 8;
+    return {
+      a: Math.atan2(p.z - orbit.center.z, p.x - orbit.center.x), r,
+      y: orbit.y[0] + (orbit.y[1] - orbit.y[0]) * (ring / 2) + (rand() - 0.5) * 10,
+      w: 0.16 - ring * 0.03,
+    };
+  };
+  for (const [fi, f] of fields.entries()) {
     for (let i = 0; i < f.rocks; i++) {
       const { p, d } = place(f, false);
       // 크기: 0.8 ~ 15. 가까운 곳에는 큰 조각도, 멀리는 작은 것 위주
@@ -62,6 +74,7 @@ export function createDebris(scene, rand, fields, { power = 1.2 } = {}) {
         p, s: new THREE.Vector3(s * (0.8 + rand() * 0.5), s * (0.7 + rand() * 0.6), s * (0.8 + rand() * 0.5)),
         rot: new THREE.Euler((rand() - 0.5) * 0.6, rand() * 6.28, (rand() - 0.5) * 0.6),
         ph: rand() * 6.28, amp: 0.4 + rand() * 1.4, spin: new THREE.Vector3(0, (rand() - 0.5) * 0.04, 0),
+        orb: fi === 0 ? orbitSlot(p) : null,
       });
     }
     for (let i = 0; i < f.shards; i++) {
@@ -72,6 +85,7 @@ export function createDebris(scene, rand, fields, { power = 1.2 } = {}) {
         rot: new THREE.Euler(rand() * 6.28, rand() * 6.28, rand() * 6.28),
         ph: rand() * 6.28, amp: 1 + rand() * 2,
         spin: new THREE.Vector3((rand() - 0.5) * 0.12, (rand() - 0.5) * 0.2, (rand() - 0.5) * 0.1),
+        orb: fi === 0 ? orbitSlot(p) : null,
       });
     }
   }
@@ -88,12 +102,30 @@ export function createDebris(scene, rand, fields, { power = 1.2 } = {}) {
   meshes.push([new THREE.InstancedMesh(shard, crystalMaterial(power), shardCount), shards]);
   for (const [m] of meshes) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
 
+  // orbitK: 궤도 정렬 정도(0~1), pullK: 탑 쪽으로 끌리는 정도(호버)
+  let orbitK = 0, orbitT = 0, pullK = 0, pullT = 0, lastT = null;
+  const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+  const tgt = new THREE.Vector3();
   function write(t) {
+    const ko = ease(orbitK);
     for (const [mesh, list] of meshes) {
       for (let i = 0; i < list.length; i++) {
         const it = list[i];
         dummy.position.copy(it.p);
         dummy.position.y += Math.sin(t * 0.35 + it.ph) * it.amp;
+        if (it.orb && (ko > 0 || pullK > 0)) {
+          const o = it.orb;
+          if (ko > 0) {
+            const a = o.a + t * o.w;
+            tgt.set(orbit.center.x + Math.cos(a) * o.r, o.y + Math.sin(t * 0.5 + it.ph) * 2, orbit.center.z + Math.sin(a) * o.r);
+            dummy.position.lerp(tgt, ko);
+          }
+          if (pullK > 0) {
+            // 호버: 탑 축 쪽으로 살짝
+            tgt.set(orbit.center.x, dummy.position.y, orbit.center.z);
+            dummy.position.lerp(tgt, 0.07 * pullK);
+          }
+        }
         dummy.rotation.set(it.rot.x + t * it.spin.x, it.rot.y + t * it.spin.y, it.rot.z + t * it.spin.z);
         dummy.scale.copy(it.s);
         dummy.updateMatrix();
@@ -103,5 +135,17 @@ export function createDebris(scene, rand, fields, { power = 1.2 } = {}) {
     }
   }
   write(0);
-  return { update(t, still = false) { if (!still) write(t); } };
+  return {
+    update(t, still = false) {
+      const dt = lastT === null ? 0 : Math.min(0.1, t - lastT);
+      lastT = t;
+      // 궤도 정렬은 탑 열림(1.8초)에 맞춰, 끌림은 빠르게
+      orbitK = still ? orbitT : orbitK + clamp01(orbitT - orbitK, dt / 1.6);
+      pullK += (pullT - pullK) * (1 - Math.exp(-dt * 5));
+      write(still ? 0 : t);   // 움직임 줄이기: 시간을 멈춘 채 상태(궤도/제자리)만 반영
+    },
+    setOrbit(k) { orbitT = k; },
+    setPull(k) { pullT = k; },
+  };
 }
+const clamp01 = (d, step) => Math.max(-step, Math.min(step, d));

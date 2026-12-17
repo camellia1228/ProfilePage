@@ -132,6 +132,46 @@ body.ready #loader { opacity: 0; visibility: hidden; }
 .contact .mail { font: 400 22px/1 var(--f-display); color: var(--w100); border-bottom: 1px solid var(--opera); padding-bottom: 3px; }
 .fine { margin-top: 28px; font-size: 10.5px; color: var(--w28); }
 
+/* ---------- 탑 열림: 물건 라벨 · 나가기 · 설명 패널 · 알림 ---------- */
+#hover-label {
+  position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none; translate: -50% calc(-100% - 8px);
+  font-size: 11px; letter-spacing: .06em; color: var(--w100); white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--opera); border-radius: var(--radius); padding: 6px 9px;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; transition: opacity .25s var(--ease);
+}
+#hover-label.on { opacity: 1; }
+#house-exit {
+  position: fixed; z-index: 4; top: 20px; right: var(--gutter);
+  font-size: 11px; letter-spacing: .1em; color: var(--w72); cursor: pointer;
+  background: var(--panel); border: var(--line); border-radius: var(--radius); padding: 8px 12px;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  opacity: 0; pointer-events: none; transition: opacity .4s var(--ease), color .2s, border-color .2s;
+}
+#house-exit.on { opacity: 1; pointer-events: auto; }
+#house-exit:hover, #house-exit:focus-visible { color: var(--w100); border-color: var(--opera); outline: none; }
+#info-panel {
+  position: fixed; z-index: 5; right: var(--gutter); bottom: clamp(48px, 11vh, 120px); width: min(340px, calc(100vw - 32px));
+  background: var(--panel); border: var(--line); border-radius: var(--radius); padding: 20px 22px 18px;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  opacity: 0; pointer-events: none; transition: opacity .35s var(--ease);
+}
+#info-panel.on { opacity: 1; pointer-events: auto; }
+#info-panel .k { font-size: 10.5px; letter-spacing: .14em; color: var(--opera); text-transform: uppercase; }
+#info-panel .t { margin-top: 10px; font: 600 19px/1.3 var(--f-text); }
+#info-panel .d { margin-top: 8px; color: var(--w72); font-size: 13.5px; }
+#info-panel .x { margin-top: 16px; background: none; border: 0; border-bottom: 1px solid var(--w28); color: var(--w72); font-size: 11px; padding: 0 0 2px; cursor: pointer; }
+#info-panel .x:hover, #info-panel .x:focus-visible { color: var(--w100); border-color: var(--opera); outline: none; }
+#toast {
+  position: fixed; z-index: 6; left: 50%; bottom: 32px; translate: -50% 0;
+  font-size: 11.5px; letter-spacing: .06em; color: var(--w100);
+  background: var(--panel); border: var(--line); border-radius: var(--radius); padding: 9px 13px;
+  opacity: 0; pointer-events: none; transition: opacity .3s var(--ease);
+}
+#toast.on { opacity: 1; }
+body::after { content: ''; position: fixed; inset: 0; z-index: 40; background: var(--bg); opacity: 0; pointer-events: none; transition: opacity .18s linear; }
+body.fading::after { opacity: 1; }
+
 @media (max-width: 760px) {
   .stop { padding-bottom: 28px; }
   .copy { max-width: none; width: 100%; }

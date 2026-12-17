@@ -225,7 +225,8 @@ function annex(rand, R, floors, roofH) {
 /* ======================================================================= */
 export function createHouse({ mobile = false } = {}) {
   const H = HOUSE, rand = rng(808);
-  const mat = makeRockMaterial({ emissive: true, strata: 0.3 });
+  // 탑은 섬 한가운데(월드 x=z=0)에 서므로 축은 원점. 머리 반지름 안쪽의 안쪽면(실내 벽)만 림을 끔
+  const mat = makeRockMaterial({ emissive: true, strata: 0.3, axis: { x: 0, z: 0, r: H.headR - 0.5 } });
   mat.uniforms.uMoonRim.value = 2.2;   // 하늘을 배경으로 실루엣이 또렷하게: 달 쪽 가장자리 림 강화
   mat.uniforms.uEmit.value = 2.1;      // 창 불빛이 블룸 임계값을 확실히 넘도록
   mat.uniforms.uVein.value = 0;        // 다듬은 돌에는 크리스탈 맥 없음
@@ -365,11 +366,14 @@ export function createHouse({ mobile = false } = {}) {
       st.push(onSide(wallPanel(HR, H.floors[f], lightUp(LAYOUT[kinds[f]](i), rand), 0.95 + rand() * 0.08 - f * 0.02), i, apothem(HR) - H.wall / 2, floorY[f]));
     }
   }
+  // 머리 모서리 석재. 열리는 두 면 사이 모서리(7|0, 0|1)는 따로 모아 벽판과 함께 사라지게 (단면 가운데를 가리지 않게)
+  const frontQ = [];
   for (let i = 0; i < OCT; i++) {
     const c = sideAngle(i) + HALF;
+    const between = H.openSides.includes(i) && H.openSides.includes((i + 1) % OCT);
     for (let yy = shaftTop, k = 0; yy < headTop; yy += 3.1, k++) {
       const big = k % 2 === 0;
-      st.push(at(box(big ? 3.2 : 2.3, 2.9, big ? 2.3 : 3.2, COL.quoin, 0.95), Math.cos(c) * HR, yy + 1.45, Math.sin(c) * HR, -c));
+      (between ? frontQ : st).push(at(box(big ? 3.2 : 2.3, 2.9, big ? 2.3 : 3.2, COL.quoin, 0.95), Math.cos(c) * HR, yy + 1.45, Math.sin(c) * HR, -c));
     }
   }
   for (const yy of [floorY[1], floorY[2]]) {
@@ -408,11 +412,16 @@ export function createHouse({ mobile = false } = {}) {
   const staticMesh = new THREE.Mesh(mergeGeometries(st, false), mat);
   group.add(staticMesh);
 
-  /* --- 열리는 머리 벽판: 원점 = 바닥 경첩, rotation.x로 바깥으로 눕힘 --- */
+  /* --- 열리는 머리 벽판: 원점 = 바닥 경첩, rotation.x로 바깥으로 기울며 사라짐 --- */
+  // 같은 셰이더 + 투명도(uAlpha)만 다른 재질. 밝기 관련 uniform은 탑 재질과 같은 객체를 공유 (겉모습 동일)
+  const panelMat = makeRockMaterial({ emissive: true, strata: 0.3, fade: true, axis: { x: 0, z: 0, r: H.headR - 0.5 } });
+  for (const k of ['uMoonRim', 'uEmit', 'uVein', 'uEmitColor', 'uFill', 'uStrata', 'uAxis']) panelMat.uniforms[k] = mat.uniforms[k];
   const panels = [];
+  const frontQuoins = new THREE.Mesh(mergeGeometries(frontQ, false), panelMat);
+  group.add(frontQuoins);
   for (let f = 0; f < 3; f++) {
     for (const i of H.openSides) {
-      const m = new THREE.Mesh(wallPanel(HR, H.floors[f], lightUp(LAYOUT[kinds[f]](i), rand, true), 0.98 - f * 0.02), mat);
+      const m = new THREE.Mesh(wallPanel(HR, H.floors[f], lightUp(LAYOUT[kinds[f]](i), rand, true), 0.98 - f * 0.02), panelMat);
       const a = sideAngle(i), d = apothem(HR) - H.wall / 2;
       m.position.set(Math.cos(a) * d, floorY[f], Math.sin(a) * d);
       m.rotation.order = 'YXZ';
@@ -506,8 +515,9 @@ export function createHouse({ mobile = false } = {}) {
   const towerHeight = lanternY + LH + 12.4 + 9;  // 기단 바닥(로컬 0)부터 풍향계 끝까지
 
   return {
-    group, mat, staticMesh, panels, roof, spire, lantern, lanternCrystal,
-    floorY, headTop, apexY, towerHeight, terraceTop: y0,
+    group, mat, panelMat, staticMesh, panels, frontQuoins, roof, spire, lantern, lanternCrystal,
+    floorY, headTop, apexY, towerHeight, terraceTop: y0, headR: HR, openSides: H.openSides,
+    eaveY, windowLocal: V(0, floorY[1] + 6, 0),
     lanternLocal: V(0, lanternY + 11, 0),
     chimneyLocal: chimneyTop,
     /** 배치 후 호출: 광원 등록 (월드 좌표 필요) */
@@ -518,6 +528,7 @@ export function createHouse({ mobile = false } = {}) {
       this.lanternLight = addCrystalLight(w(this.lanternLocal), PALETTE.crystal.glow, 3.2, 95);
       // 창에서 새어 나온 약한 빛: 회랑과 테라스 바닥만 살짝
       this.windowLight = addCrystalLight(w(V(0, shaftTop + 4, 0)), PALETTE.crystal.hi, 0.35, 60);
+      this.windowLightBase = w(V(0, shaftTop + 4, 0));   // 열리면 실내 가운데로 옮겨 방을 밝힘
       this.baseLight = addCrystalLight(w(V(0, y0 + 14, 0)), PALETTE.crystal.hi, 0.3, 55);
       if (heroCam) {
         const top = w(V(0, headTop + H.roofH * 0.5, 0));
@@ -527,6 +538,6 @@ export function createHouse({ mobile = false } = {}) {
         group.parent.add(back);
       }
     },
-    pickables: [staticMesh, ...panels, ...roof, spire],
+    pickables: [staticMesh, frontQuoins, ...panels, ...roof, spire],
   };
 }

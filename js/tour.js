@@ -30,12 +30,19 @@ export function createTour({ camera, stops, keyframes, still = false, avoid = nu
     kf = keyframes();
   }
 
+  let override = null;   // 정류장 구도 대신 쓰는 시점 (탑이 열렸을 때 단면 내려다보기)
+  const endPose = () => override ?? kf[target];
+
   function flyTo(k) {
     k = clamp(k, 0, last);
     if (k === target) return;
     target = k;
-    const end = kf[k];
+    override = null;
     if (still) { flight = null; current = k; return; }
+    startFlight(kf[k]);
+  }
+
+  function startFlight(end) {
     const p0 = pos.clone(), l0 = curLook.clone();   // 흔들림을 뺀 현재 위치에서 출발
     const dist = p0.distanceTo(end.pos);
     const mid = p0.clone().lerp(end.pos, 0.5);
@@ -69,7 +76,7 @@ export function createTour({ camera, stops, keyframes, still = false, avoid = nu
   camera.position.copy(pos);
   addEventListener('resize', () => {
     measure();
-    if (!flight) { pos.copy(kf[current].pos); curLook.copy(kf[current].look); }
+    if (!flight) { const e = override ?? kf[current]; pos.copy(e.pos); curLook.copy(e.look); }
   });
 
   return {
@@ -94,8 +101,9 @@ export function createTour({ camera, stops, keyframes, still = false, avoid = nu
         if (flight.t >= 1) { flight = null; current = target; }
       } else {
         current = target;
-        pos.copy(kf[current].pos);
-        look.copy(kf[current].look);
+        const e = endPose();
+        pos.copy(e.pos);
+        look.copy(e.look);
       }
       curLook.copy(look);
       // 머무는 동안 아주 느리게 숨쉬듯 흔들림
@@ -103,6 +111,11 @@ export function createTour({ camera, stops, keyframes, still = false, avoid = nu
       camera.position.copy(pos);
       camera.lookAt(look);
       camera.position.add(drift);
+    },
+    /** 지금 정류장에서 시점만 바꿈 (null이면 정류장 구도로 복귀). 경로 하나로 부드럽게 */
+    view(pose) {
+      override = pose;
+      if (!still) startFlight(endPose());
     },
     /** 클릭·버튼·Esc로 이동: 목표를 바로 지정, 스크롤은 즉시 맞추고 잠시 잠금 */
     goTo(k) {
